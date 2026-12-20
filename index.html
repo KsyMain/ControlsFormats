@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pojav/Mojo to Zalith Controls Converter</title>
+<meta name="claude:search" content="Tool that converts control layout files (controlmap .json) from PojavLauncher or MojoLauncher to the ZalithLauncher format. Load the .json, it converts the key codes, then download or copy it. Like a Minecraft for Android layout converter.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f4;--fg:#1c2218;--card:#fff;--bd:#d5dacd;--ac:#2f7d32;--acfg:#fff;--mut:#5d6657;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141813;--fg:#e8ede4;--card:#1d231b;--bd:#343c31;--ac:#5fb862;--acfg:#10170f;--mut:#9aa594}}
+:root[data-theme="dark"]{--bg:#141813;--fg:#e8ede4;--card:#1d231b;--bd:#343c31;--ac:#5fb862;--acfg:#10170f;--mut:#9aa594}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:.2em 0}
+p{color:var(--mut);margin:.3em 0 1em}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-weight:600;margin-bottom:6px}
+input[type=text],textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:8px;font:13px/1.35 ui-monospace,Menlo,monospace}
+textarea{height:150px}
+button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding:10px 14px;font:600 15px system-ui;margin:8px 8px 0 0}
+button:disabled{opacity:.4}
+#log{white-space:pre-wrap;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Pojav/Mojo → Zalith</h1>
+<p>Converts a Pojav or Mojo controls file to the Zalith format. Everything runs on your device, nothing is uploaded.</p>
+<div class="card">
+<label for="f">1. Choose your Pojav/Mojo .json</label>
+<input id="f" type="file" accept=".json,application/json">
+<label for="n" style="margin-top:12px">Layout name</label>
+<input id="n" type="text" value="My layout">
+</div>
+<div class="card">
+<label for="o">2. Result for Zalith</label>
+<textarea id="o" readonly placeholder="The converted JSON appears here"></textarea>
+<button id="dl" disabled>Download .json</button>
+<button id="cp" disabled>Copy</button>
+<div id="log"></div>
+</div>
+<div class="card">
+<label>How it works</label>
+<p style="margin:0">For Pojav or Mojo layouts that use Android key codes (the Mojo case). If your file already has Zalith key codes, it warns you and leaves the keys alone. If a button ends up wrong, check its key in the Zalith editor.</p>
+</div>
+</main>
+<script>
+/*CORE*/
+const T={62:32,66:257,61:258,67:259,111:256,112:261,124:260,19:265,20:264,21:263,22:262,59:340,60:344,113:341,114:345,57:342,58:346,117:343,118:347,115:280,55:44,56:46,69:45,70:61,71:91,72:93,73:92,74:59,75:39,76:47,68:96,92:266,93:267,122:268,123:269,143:282,116:281,121:284,82:348,154:331,155:332,156:333,157:334,158:330,160:335};
+function mapKey(k){
+  if(typeof k!=='number'||k<=0)return k;
+  if(k>=29&&k<=54)return 65+k-29;
+  if(k>=7&&k<=16)return 48+k-7;
+  if(k>=131&&k<=142)return 290+k-131;
+  if(k>=144&&k<=153)return 320+k-144;
+  return T[k];
+}
+function convert(d,name){
+  const unk=new Set(),out=JSON.parse(JSON.stringify(d));let n=0;
+  const fix=a=>a.forEach(c=>{
+    if(!Array.isArray(c.keycodes))return;
+    c.keycodes=c.keycodes.map(k=>{const m=mapKey(k);if(m===undefined){unk.add(k);return k}if(m!==k)n++;return m});
+  });
+  const all=[...(out.mControlDataList||[])];
+  (out.mDrawerDataList||[]).forEach(r=>{if(r.properties)all.push(r.properties);all.push(...(r.buttonProperties||[]))});
+  const already=all.some(c=>(c.keycodes||[]).some(k=>[256,257,258,259,340,341,342,344,345,346].includes(k)));
+  if(!already){fix(out.mControlDataList||[]);
+  (out.mDrawerDataList||[]).forEach(r=>{if(r.properties)fix([r.properties]);fix(r.buttonProperties||[])});
+  (out.mJoystickDataList||[]).forEach(j=>fix([j]));}
+  out.mControlInfoDataList=out.mControlInfoDataList||{author:'null',desc:'Converted from Pojav/Mojo',name:name,version:'null'};
+  out.version=8;
+  return{out,unk:[...unk],n,already};
+}
+/*END*/
+const $=id=>document.getElementById(id);
+
+let result='',fname='default.json';
+$('f').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('n').value=f.name.replace(/\.json$/i,'');
+  try{
+    const d=JSON.parse(await f.text());
+    if(!Array.isArray(d.mControlDataList))throw new Error('This does not look like a controls file (mControlDataList is missing).');
+    const r=convert(d,$('n').value);
+    result=JSON.stringify(r.out,null,1);fname='zalith-'+f.name;
+    $('o').value=result;$('dl').disabled=$('cp').disabled=false;
+    $('log').textContent=r.already?'This file already looks like Zalith (or original Pojav) format, so I left the keys alone and only adjusted the file version.':'Done: '+r.n+' key codes converted.'+(r.unk.length?'\nNo equivalent found (left unchanged): '+r.unk.join(', ')+'.':'')+'\nSave it as a .json and import it from the Zalith controls editor.';
+  }catch(err){$('log').textContent='Error: '+err.message;$('dl').disabled=$('cp').disabled=true;$('o').value=''}
+});
+$('dl').addEventListener('click',()=>{
+  const u=URL.createObjectURL(new Blob([result],{type:'application/json'}));
+  const a=document.createElement('a');a.href=u;a.download=fname;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),2000);
+});
+$('cp').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(result)}catch(e){$('o').select();document.execCommand('copy')}
+  $('log').textContent='Copied.';
+});
+</script>
+</body>
+</html>
